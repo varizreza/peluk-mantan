@@ -69,11 +69,14 @@ function gasUrl(){return(store.raw('pm_gas_url')||DEFAULT_GAS_URL).trim()}
 async function api(action,data){
   if(!GAS_PATTERN.test(gasUrl()))throw new Error('URL harus berupa Web App Apps Script yang berakhiran /exec.');
   const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),30000);
-  let out;
+  let out,res;
   try{
-    const res=await fetch(gasUrl(),{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify(Object.assign({action,token:session&&session.token},data)),signal:ctl.signal});
+    res=await fetch(gasUrl(),{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify(Object.assign({action,token:session&&session.token},data)),signal:ctl.signal});
     out=await res.json();
-  }catch(e){const err=new Error('Backend tidak dapat dihubungi. Periksa koneksi dan deployment.');err.code='NETWORK';throw err}
+  }catch(e){
+    const why=e.name==='AbortError'?'tidak ada jawaban dalam 30 detik':!navigator.onLine?'perangkat sedang offline':res?'jawaban bukan data aplikasi, HTTP '+res.status:'permintaan diblokir atau gagal terkirim';
+    const err=new Error('Backend tidak dapat dihubungi ('+why+').');err.code='NETWORK';throw err;
+  }
   finally{clearTimeout(timer)}
   if(!out||out.ok!==true){const err=new Error(out&&out.error||'Respons backend tidak valid.');err.code=out&&out.code||'ERROR';throw err}
   return out;
@@ -370,7 +373,14 @@ async function checkBackend(){
 }
 async function testGasConnection(){
   setGasStatus('Menghubungkan…');
-  try{const d=await checkBackend();setGasStatus('Terhubung — '+d.app+' v'+d.version+'. Database siap.','ok')}catch(e){setGasStatus(e.message,'error')}
+  try{const d=await checkBackend();setGasStatus('Terhubung — '+d.app+' v'+d.version+'. Database siap.','ok')}
+  catch(e){setGasStatus(e.code==='NETWORK'?e.message+' '+await diagnose():e.message,'error')}
+}
+// Membandingkan GET dan POST ke alamat yang sama untuk melokalkan gangguan.
+async function diagnose(){
+  let get='gagal';
+  try{const r=await fetch(gasUrl(),{cache:'no-store',signal:AbortSignal.timeout(30000)});const d=await r.json();get='berhasil (backend v'+d.version+')'}catch(e){}
+  return'Uji GET: '+get+'. Uji POST: gagal. Alamat diuji: …'+gasUrl().slice(-20)+' · aplikasi v0.4.1';
 }
 async function enableGasMode(){
   setGasStatus('Memeriksa backend…');
