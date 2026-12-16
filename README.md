@@ -8,16 +8,11 @@ Slogan: *Hadir Mendampingi, Memudahkan Administrasi Kependudukan.*
 - Repository: https://github.com/varizreza/peluk-mantan
 - Backend demo Apps Script: dikonfigurasi pada PWA; URL default berasal dari deployment yang disampaikan pengelola.
 
-## Arsitektur v0.4
-- Frontend PWA: GitHub Pages. Backend prototipe: Apps Script + Google Sheets (data sintetis).
-- Target produksi: server dan database resmi Pemprov Kepri.
-
-## Fitur v0.4
-- Login dan hak akses per peran serta wilayah, diperiksa di backend; kelola akun.
-- Alur kasus: pendamping, prioritas, tenggat, jadwal jemput bola, riwayat tindak lanjut.
-- Dashboard grafik status, wilayah, kategori; jadwal kunjungan.
-- Laporan & Rekap per periode/wilayah, cetak atau simpan PDF; ekspor CSV.
-- Ramah HP, dapat dipasang, bekerja offline dengan antrean sinkronisasi.
+## Versi 1.0
+- PWA di GitHub Pages, backend Apps Script + Google Sheets.
+- Login, hak akses per peran/wilayah, sandi awal wajib diganti.
+- NIK terenkripsi, tampil tersamar, dibuka dengan PIN; catatan akses.
+- Alur kasus, dashboard, rekap cetak, offline.
 
 ## Struktur utama
 - index.html — halaman PWA.
@@ -39,10 +34,10 @@ Jalankan dari folder repository:
 Lalu buka http://localhost:8000.
 
 ## Menyiapkan backend
-Ikuti docs/APPS_SCRIPT_SETUP.md. Pengguna v0.3 wajib menyalin Code.gs baru dan deploy ulang.
+Ikuti docs/APPS_SCRIPT_SETUP.md.
 
-## Peringatan keamanan
-**Prototipe dengan data simulasi. Dilarang memasukkan data penduduk sebenarnya** (NIK, KK, nama lengkap, alamat rinci, telepon, dokumen, biometrik, data kesehatan). Login v0.4 belum setara produksi: tanpa MFA, audit tahan manipulasi, enkripsi/retensi terkelola, backup/DR, SLA, atau integrasi SIAK. Jangan simpan sandi atau data pribadi di GitHub.
+## Keamanan
+Data warga bersifat rahasia. Sebelum memakai data asli, penuhi syarat pada bagian E panduan setup. Belum ada verifikasi dua langkah, cadangan otomatis, maupun uji keamanan independen. Jangan menyimpan data atau sandi di GitHub.
 
 ## Produksi
 Google Apps Script + Sheets bukan database produksi untuk adminduk pada rancangan ini. Migrasi memerlukan server/database resmi Pemprov, autentikasi dan otorisasi server-side, audit, enkripsi, backup/DR, SOP, penilaian dampak pelindungan data, serta persetujuan integrasi. Lihat docs/PRODUCTION_MIGRATION.md.

@@ -57,3 +57,6 @@
 .main{margin:0}.content{padding:0;max-width:none}body{background:white}
 .panel{border:0;box-shadow:none;padding:0}
 }
+.nikbox{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:#f7faf8;border-radius:10px;padding:10px 12px;margin-bottom:12px}
+.nikbox div{margin-right:auto}.nikbox small{display:block;color:var(--muted);font-size:10px}.nikbox b{font-size:14px;letter-spacing:1px}
+#authModal{z-index:25}
