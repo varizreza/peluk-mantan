@@ -107,8 +107,68 @@ async function testGasConnection(){try{setGasStatus('Menghubungkan ke Apps Scrip
 async function enableGasMode(){try{setGasStatus('Memeriksa backend…');const data=await gasJsonp('ping');if(!data.databaseReady)throw new Error('Database belum siap. Jalankan setupDemoDatabase() terlebih dahulu.');localStorage.setItem(BACKEND_MODE_KEY,'apps_script');renderBackendSettings();const remote=await gasJsonp('listCases');if(Array.isArray(remote.cases)&&remote.cases.length){cases=remote.cases;persist();render()}setGasStatus('Mode Apps Script aktif. Data simulasi dibaca dari spreadsheet backend.','ok');toast('Apps Script menjadi sumber data aktif.')}catch(err){localStorage.setItem(BACKEND_MODE_KEY,'local');renderBackendSettings();setGasStatus(err.message,'error');toast('Belum dapat mengaktifkan Apps Script.')}}
 function useLocalMode(){localStorage.setItem(BACKEND_MODE_KEY,'local');renderBackendSettings();toast('Sumber data lokal browser diaktifkan.')}
 async function pullRemoteCases(){try{setGasStatus('Mengambil data dari Apps Script…');const data=await gasJsonp('listCases');if(!Array.isArray(data.cases))throw new Error('Format daftar kasus tidak valid.');cases=data.cases;persist();render();localStorage.setItem(BACKEND_MODE_KEY,'apps_script');renderBackendSettings();setGasStatus(cases.length+' kasus simulasi berhasil diambil dari backend.','ok');toast('Data backend berhasil dimuat.')}catch(err){setGasStatus(err.message,'error');toast('Gagal mengambil data backend.')}}
-async function sendCaseToBackend(item){await gasPost({action:'upsertCase',case:item});await delay(600);const data=await gasJsonp('listCases');const found=(data.cases||[]).find(x=>x.id===item.id);if(!found||found.status!==item.status)throw new Error('Data belum terverifikasi pada spreadsheet. Periksa akses Web App dan Apps Script execution.');}
-async function pushLocalCases(){if(!cases.length){toast('Tidak ada data lokal untuk dikirim.');return}try{setGasStatus('Memeriksa backend…');const ping=await gasJsonp('ping');if(!ping.databaseReady)throw new Error('Database belum siap.');for(let i=0;i<cases.length;i++){setGasStatus('Mengirim data simulasi '+(i+1)+' dari '+cases.length+'…');await gasPost({action:'upsertCase',case:cases[i]});await delay(350)}await delay(600);const data=await gasJsonp('listCases');const ids=new Set((data.cases||[]).map(x=>x.id));const missing=cases.filter(x=>!ids.has(x.id));if(missing.length)throw new Error(missing.length+' kasus belum terverifikasi. Periksa log Apps Script.');cases=data.cases;persist();render();localStorage.setItem(BACKEND_MODE_KEY,'apps_script');renderBackendSettings();setGasStatus(cases.length+' kasus simulasi tersinkron ke backend.','ok');toast('Data demo berhasil dikirim dan diverifikasi.')}catch(err){setGasStatus(err.message,'error');toast('Sinkronisasi gagal. Data lokal tetap tersedia.')}}
+async function waitForRemoteCases(expected,timeoutMs=20000){
+  const started=Date.now();
+  let lastReadError='';
+  let lastRemote=[];
+  while(Date.now()-started<timeoutMs){
+    try{
+      const data=await gasJsonp('listCases');
+      if(!Array.isArray(data.cases))throw new Error('Format daftar kasus dari backend tidak valid.');
+      lastRemote=data.cases;
+      const byId=new Map(lastRemote.map(x=>[x.id,x]));
+      const missing=expected.filter(item=>{
+        const found=byId.get(item.id);
+        return !found||found.status!==item.status;
+      });
+      if(!missing.length)return lastRemote;
+      lastReadError='';
+    }catch(err){
+      lastReadError=err&&err.message?err.message:String(err);
+    }
+    await delay(1200);
+  }
+  const byId=new Map(lastRemote.map(x=>[x.id,x]));
+  const missing=expected.filter(item=>{
+    const found=byId.get(item.id);
+    return !found||found.status!==item.status;
+  });
+  const ids=missing.map(x=>x.id).join(', ');
+  const detail=lastReadError?(' Pembacaan terakhir: '+lastReadError):'';
+  throw new Error('Verifikasi belum berhasil setelah '+Math.round(timeoutMs/1000)+' detik. Kasus belum cocok: '+(ids||'tidak diketahui')+'. Data terbaca di backend: '+lastRemote.length+'.'+detail+' Periksa Apps Script > Executions untuk hasil doPost.');
+}
+async function sendCaseToBackend(item){
+  await gasPost({action:'upsertCase',case:item});
+  const remote=await waitForRemoteCases([item],20000);
+  const found=remote.find(x=>x.id===item.id);
+  if(!found||found.status!==item.status)throw new Error('Kasus '+item.id+' belum cocok setelah dibaca ulang.');
+}
+async function pushLocalCases(){
+  if(!cases.length){toast('Tidak ada data lokal untuk dikirim.');return}
+  const batch=cases.map(c=>({...c}));
+  try{
+    setGasStatus('Memeriksa backend…');
+    const ping=await gasJsonp('ping');
+    if(!ping.databaseReady)throw new Error('Database belum siap. Jalankan setupDemoDatabase() pada Apps Script.');
+    for(let i=0;i<batch.length;i++){
+      setGasStatus('Mengirim data simulasi '+(i+1)+' dari '+batch.length+'…');
+      await gasPost({action:'upsertCase',case:batch[i]});
+      await delay(500);
+    }
+    setGasStatus('Menunggu verifikasi spreadsheet…');
+    const remote=await waitForRemoteCases(batch,25000);
+    cases=remote;
+    persist();
+    render();
+    localStorage.setItem(BACKEND_MODE_KEY,'apps_script');
+    renderBackendSettings();
+    setGasStatus(batch.length+' kasus simulasi berhasil diverifikasi pada backend.','ok');
+    toast('Sinkronisasi dan verifikasi berhasil.');
+  }catch(err){
+    setGasStatus(err.message,'error');
+    toast('Sinkronisasi gagal. Data lokal tetap tersedia.');
+  }
+}
 document.querySelectorAll('.nav button').forEach(b=>{if(b.dataset.page==='backend')b.addEventListener('click',renderBackendSettings)});
 
 render();if('serviceWorker'in navigator&&location.protocol.startsWith('http'))window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
