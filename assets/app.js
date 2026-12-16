@@ -33,30 +33,19 @@ function toIso(s){
 function fmtDate(s){const iso=toIso(s);return iso?new Date(iso+'T00:00:00').toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'numeric'}):(s||'—')}
 
 /* ---------- Data ---------- */
-function seed(){
-  const base=(id,name,category,region,need,status,companion,reporter,ago,notes,extra)=>Object.assign({id,name,category,region,need,status,companion,reporter,date:plusDays(-ago),notes,priority:'Normal',dueDate:'',visitDate:'',companionUser:'',history:[]},extra);
-  return[
-    base('PM-2026-001','Warga A (contoh)','Lansia','Kabupaten Bintan','Perekaman KTP-el','Pendampingan','Petugas 01 (contoh)','Desa Contoh',0,'Contoh kebutuhan layanan jemput bola.',{priority:'Tinggi',dueDate:plusDays(7),visitDate:plusDays(2)}),
-    base('PM-2026-002','Warga B (contoh)','Penyandang disabilitas','Kota Tanjungpinang','Penerbitan / pembaruan KK','Menunggu petugas','Belum ditugaskan','Keluarga (contoh)',1,'Contoh usulan pendampingan.',{dueDate:plusDays(10)}),
-    base('PM-2026-003','Warga C (contoh)','Korban bencana','Kabupaten Natuna','Penggantian dokumen hilang/rusak','Terkendala','Petugas 02 (contoh)','Desa Contoh',9,'Contoh kendala verifikasi berkas.',{priority:'Mendesak',dueDate:plusDays(-2)}),
-    base('PM-2026-004','Anak D (contoh)','Anak rentan','Kota Batam','Akta kelahiran','Selesai','Petugas 03 (contoh)','Pendamping (contoh)',12,'Contoh kasus selesai.')
-  ];
-}
 function normalize(c){return Object.assign({priority:'Normal',dueDate:'',visitDate:'',companion:'Belum ditugaskan',companionUser:'',reporter:'',notes:'',rev:''},c,{date:toIso(c.date)||today(),history:Array.isArray(c.history)?c.history:[]})}
 
-let mode=store.raw('pm_backend_mode')==='apps_script'?'apps_script':'local';
+// Bersihkan sisa data mode demo.
+['pm_cases','pm_activity','pm_backend_mode'].forEach(k=>store.del(k));
 let session=store.get('pm_session',null);
 let outbox=store.get('pm_outbox',[]);
 let officers=[],users=[],cases=[],syncing=false;
 function loadCases(){
-  if(mode==='local')cases=store.get('pm_cases',seed()).map(normalize);
-  else{const c=session?store.get('pm_remote',{}):{};const mine=session&&c.user===session.user.username;cases=mine?c.cases.map(normalize):[];officers=mine?c.officers||[]:[]}
+  const c=session?store.get('pm_remote',{}):{},mine=session&&c.user===session.user.username;
+  cases=mine?c.cases.map(normalize):[];officers=mine?c.officers||[]:[];
 }
-function persist(){
-  if(mode==='local')store.set('pm_cases',cases);
-  else if(session)store.set('pm_remote',{user:session.user.username,cases,officers});
-}
-const role=()=>mode==='local'?'admin_provinsi':(session?session.user.role:'');
+function persist(){if(session)store.set('pm_remote',{user:session.user.username,cases,officers})}
+const role=()=>session?session.user.role:'';
 const isAdmin=()=>role()==='admin_provinsi'||role()==='admin_kabkota';
 const canCreate=()=>isAdmin()||role()==='desa';
 const canUpdate=()=>isAdmin()||role()==='petugas';
@@ -91,8 +80,8 @@ const myQueue=()=>session?outbox.filter(o=>o.user===session.user.username):[];
 function saveOutbox(){store.set('pm_outbox',outbox)}
 function enqueue(op){outbox.push(Object.assign({user:session.user.username,opId:Date.now().toString(36)+Math.random().toString(36).slice(2,8)},op));saveOutbox();renderNet();syncNow(true)}
 async function syncNow(quiet){
-  if(mode!=='apps_script'){if(!quiet)toast('Mode lokal tidak perlu sinkronisasi.');return}
   if(!session){if(!quiet)openLogin();return}
+  if(session.user.mustChange)return openAccount();
   if(syncing)return;
   syncing=true;
   try{
@@ -122,10 +111,10 @@ async function syncNow(quiet){
   }finally{syncing=false;renderNet()}
 }
 function renderNet(){
-  const n=mode==='apps_script'?myQueue().length:0,el=$('netState');
+  const n=myQueue().length,el=$('netState');
   el.hidden=navigator.onLine&&!n;
   el.textContent=(navigator.onLine?'':'Offline')+(n?(navigator.onLine?'':' · ')+n+' antre':'');
-  $('outboxInfo').textContent=mode==='apps_script'?(n?n+' perubahan menunggu dikirim.':'Tidak ada antrean.'):'Aktifkan mode Apps Script untuk sinkronisasi.';
+  $('outboxInfo').textContent=n?n+' perubahan menunggu dikirim.':'Tidak ada antrean.';
   const bad=session?store.get('pm_rejected',[]).filter(r=>r.user===session.user.username):[];
   if(bad.length)$('outboxInfo').insertAdjacentHTML('beforeend','<br><b>Ditolak backend:</b><br>'+bad.map(r=>esc(r.id+' — '+r.error+(r.note?' (catatan: '+r.note+')':''))).join('<br>'));
 }
@@ -140,13 +129,13 @@ const empty=t=>'<div class="empty">'+t+'</div>';
 let toastTimer;
 function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),3500)}
 function showPage(p){
-  if(p==='akun'&&!(mode==='apps_script'&&role()==='admin_provinsi'))p='dashboard';
+  if(p==='akun'&&role()!=='admin_provinsi')p='dashboard';
   document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id==='page-'+p));
   document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===p));
   $('crumb').textContent=PAGES[p];$('sidebar').classList.remove('open');
   render();
   if(p==='backend')renderBackendSettings();
-  if(p==='akun')loadUsers();
+  if(p==='akun'){loadUsers();loadAudit()}
   window.scrollTo({top:0});
 }
 function filtered(searchId,filterId){
@@ -170,7 +159,7 @@ function render(){
   $('issues').textContent=open.filter(c=>c.status==='Terkendala'||isLate(c)).length;
 
   const top=[...open].sort((a,b)=>rank(a).localeCompare(rank(b))).slice(0,5);
-  $('priority').innerHTML=top.length?top.map(c=>'<div class="caseitem"><div><b>'+esc(c.id)+' · '+esc(c.name)+priTag(c)+'</b><small>'+esc(c.need)+' · '+esc(c.region)+(c.dueDate?' · tenggat '+due(c):'')+'</small></div>'+tag(c.status)+'</div>').join(''):empty(mode==='apps_script'&&!session?'Masuk untuk melihat kasus.':'Tidak ada kasus aktif.');
+  $('priority').innerHTML=top.length?top.map(c=>'<div class="caseitem"><div><b>'+esc(c.id)+' · '+esc(c.name)+priTag(c)+'</b><small>'+esc(c.need)+' · '+esc(c.region)+(c.dueDate?' · tenggat '+due(c):'')+'</small></div>'+tag(c.status)+'</div>').join(''):empty(!session?'Masuk untuk melihat kasus.':'Tidak ada kasus aktif.');
   $('chartStatus').innerHTML=bars(STATUS,cases,'status');
   $('chartRegion').innerHTML=bars(REGIONS,cases,'region');
   $('chartCategory').innerHTML=bars([...count(cases,'category').keys()],cases,'category');
@@ -187,9 +176,9 @@ function render(){
   $('regGrid').innerHTML=rr.map(r=>'<article class="regcard"><div><span class="tag '+(r.cat==='privasi'?'blue':r.id==='pmd109'?'amber':'green')+'">'+esc(r.cat)+'</span></div><h3>'+esc(r.no)+'<br>'+esc(r.title)+'</h3><p>'+esc(r.summary)+'</p><div class="regfoot"><small>'+esc(r.date)+' · '+esc(r.status)+'</small><button class="action" data-reg="'+esc(r.id)+'">Detail ↗</button></div></article>').join('')||empty('Regulasi tidak ditemukan.');
 
   renderReport();
-  $('userBtn').textContent=mode==='local'?'Mode lokal':session?session.user.name:'Masuk';
-  $('navAkun').hidden=!(mode==='apps_script'&&role()==='admin_provinsi');
-  document.querySelectorAll('[onclick="openReport()"]').forEach(b=>b.hidden=!canCreate()&&!(mode==='apps_script'&&!session));
+  $('userBtn').textContent=session?session.user.name:'Masuk';
+  $('navAkun').hidden=role()!=='admin_provinsi';
+  document.querySelectorAll('[onclick="openReport()"]').forEach(b=>b.hidden=!!session&&!canCreate());
   renderNet();
 }
 
@@ -201,22 +190,26 @@ function renderReport(){
     return'<h2>'+title+'</h2><table><thead><tr><th>'+title.replace('Rekap per ','')+'</th><th>Jumlah</th><th>Selesai</th><th>Berjalan</th><th>Lewat tenggat</th></tr></thead><tbody>'+rows.map(([l,x])=>'<tr><td>'+esc(l)+'</td><td>'+x.length+'</td><td>'+x.filter(isDone).length+'</td><td>'+x.filter(c=>!isDone(c)).length+'</td><td>'+x.filter(isLate).length+'</td></tr>').join('')+'</tbody></table>';
   };
   const done=list.filter(isDone).length;
-  $('reportSheet').innerHTML='<div class="rep"><h2>Rekapitulasi PELUK MANTAN (DATA SIMULASI)</h2><p>Periode: '+(from?fmtDate(from):'awal')+' s.d. '+(to?fmtDate(to):fmtDate(today()))+' · '+esc(region==='all'?'Semua wilayah':region)+'<br>Dibuat '+fmtDate(today())+(session&&mode==='apps_script'?' oleh '+esc(session.user.name):'')+'</p>'+
+  $('reportSheet').innerHTML='<div class="rep"><h2>Rekapitulasi PELUK MANTAN</h2><p>Periode: '+(from?fmtDate(from):'awal')+' s.d. '+(to?fmtDate(to):fmtDate(today()))+' · '+esc(region==='all'?'Semua wilayah':region)+'<br>Dibuat '+fmtDate(today())+(session?' oleh '+esc(session.user.name):'')+'</p>'+
     (list.length?'<p><b>'+list.length+'</b> kasus · <b>'+done+'</b> selesai ('+Math.round(done/list.length*100)+'%) · <b>'+list.filter(c=>!isDone(c)).length+'</b> berjalan · <b>'+list.filter(isLate).length+'</b> lewat tenggat</p>'+
     table('Rekap per wilayah','region',REGIONS)+table('Rekap per kategori','category',[...count(list,'category').keys()])+table('Rekap per kebutuhan','need',[...count(list,'need').keys()])+table('Rekap per status','status',STATUS):empty('Tidak ada kasus pada periode ini.'))+'</div>';
 }
 
 /* ---------- Kasus ---------- */
 function modal(title,sub,html){$('detailTitle').textContent=title;$('detailSub').textContent=sub;$('detailBody').innerHTML=html;$('detailModal').classList.add('show')}
-function closeModal(id){$(id).classList.remove('show')}
+function closeModal(id){
+  $(id).classList.remove('show');
+  if(id==='authModal')$('authBody').innerHTML='';
+  if(id==='detailModal'){hideNik();$('detailBody').innerHTML=''}
+}
 const options=(list,current)=>list.map(v=>{const[val,label]=Array.isArray(v)?v:[v,v];return'<option value="'+esc(val)+'"'+(val===current?' selected':'')+'>'+esc(label)+'</option>'}).join('');
 const field=(label,control,full)=>'<div class="field'+(full?' full':'')+'"><label>'+label+'</label>'+control+'</div>';
 
 function openReport(){
-  if(mode==='apps_script'&&!session)return openLogin();
+  if(!session)return openLogin();
   if(!canCreate())return toast('Peran Anda tidak dapat membuat laporan.');
   $('reportForm').reset();
-  const fixed=mode==='apps_script'&&role()!=='admin_provinsi';
+  const fixed=role()!=='admin_provinsi';
   if(fixed)$('fRegion').value=session.user.region;
   $('fRegion').disabled=fixed;
   $('reportModal').classList.add('show');
@@ -224,15 +217,23 @@ function openReport(){
 function newId(){return'PM-'+new Date().getFullYear()+'-'+(Date.now().toString(36).slice(-5)+Math.random().toString(36).slice(2,6)).toUpperCase()}
 // Sama dengan pemeriksaan backend, agar laporan offline tidak ditolak belakangan.
 const risky=s=>/\b(NIK|NOMOR\s*KK|NO\.?\s*KK|ALAMAT\s*LENGKAP|DIAGNOSIS|REKAM\s*MEDIS)\b/i.test(s)||/\d{8,}/.test(s);
-function submitReport(e){
+async function submitReport(e){
   e.preventDefault();
-  const v=id=>$(id).value.trim();
-  if(!/^(Warga|Anak|Inisial|Contoh|Test|Simulasi)\b/i.test(v('fName')))return toast('Gunakan nama samaran, misalnya "Warga A".');
-  if([v('fName'),v('fReporter'),v('fNotes')].some(risky))return toast('Jangan masukkan NIK, nomor KK, nomor panjang, alamat rinci, atau info kesehatan.');
-  const item=normalize({id:newId(),name:v('fName'),category:v('fCategory'),region:v('fRegion'),need:v('fNeed'),status:'Baru',reporter:v('fReporter')||(session&&mode==='apps_script'?session.user.name:'Tidak disebutkan'),date:today(),notes:v('fNotes'),priority:v('fPriority'),dueDate:v('fDue'),history:[{at:new Date().toISOString(),by:'Anda',action:'Laporan dibuat',note:''}]});
-  cases.unshift(item);persist();closeModal('reportModal');showPage('pelaporan');
-  if(mode==='apps_script'){const{history,companion,companionUser,visitDate,rev,status,...data}=item;enqueue({action:'createCase',case:data});toast('Laporan disimpan. Mengirim…')}
-  else toast('Laporan simulasi tersimpan di perangkat.');
+  if(!session)return openLogin();
+  const v=id=>$(id).value.trim(),nik=v('fNik');
+  if([v('fName'),v('fReporter'),v('fNotes')].some(risky))return toast('NIK hanya di kolom NIK. Jangan tulis nomor panjang, alamat rinci, atau info kesehatan di kolom lain.');
+  if(nik&&!/^\d{16}$/.test(nik))return toast('NIK harus 16 angka.');
+  if(nik&&!navigator.onLine)return toast('Sedang offline. Kosongkan NIK, lalu isi dari menu kasus saat ada sinyal.');
+  const item=normalize({id:newId(),name:v('fName'),category:v('fCategory'),region:v('fRegion'),need:v('fNeed'),status:'Baru',reporter:v('fReporter')||session.user.name,date:today(),notes:v('fNotes'),priority:v('fPriority'),dueDate:v('fDue'),history:[{at:new Date().toISOString(),by:'Anda',action:'Laporan dibuat',note:''}]});
+  const{history,companion,companionUser,visitDate,rev,status,...data}=item;
+  if(nik){
+    // NIK tidak pernah disimpan di perangkat, jadi dikirim langsung tanpa antrean.
+    const btn=e.submitter;btn.disabled=true;
+    try{const out=await api('createCase',{case:{...data,nik}});cases.unshift(normalize(out.case));toast('Laporan tersimpan.')}
+    catch(err){return handleError(err)}finally{btn.disabled=false}
+  }else{cases.unshift(item);toast('Laporan disimpan. Mengirim…')}
+  persist();$('reportForm').reset();closeModal('reportModal');showPage('pelaporan');
+  if(!nik)enqueue({action:'createCase',case:data});
 }
 
 function openCase(id){
@@ -245,15 +246,19 @@ function openCase(id){
     form='<hr><form id="caseForm"><div class="formgrid">'+
       field('Status','<select id="eStatus">'+options(STATUS,c.status)+'</select>')+
       field('Jadwal kunjungan','<input type="date" id="eVisit" value="'+esc(c.visitDate)+'">')+
-      (isAdmin()?field('Pendamping',mode==='local'?'<input id="eCompanion" maxlength="80" value="'+esc(c.companion==='Belum ditugaskan'?'':c.companion)+'" placeholder="Petugas 01 (contoh)">':'<select id="eOfficer">'+options([['','Belum ditugaskan'],...list],c.companionUser)+'</select>')+
+      (isAdmin()?field('Pendamping','<select id="eOfficer">'+options([['','Belum ditugaskan'],...list],c.companionUser)+'</select>')+
         field('Prioritas','<select id="ePriority">'+options(PRIORITY,c.priority)+'</select>')+
         field('Tenggat','<input type="date" id="eDue" value="'+esc(c.dueDate)+'">'):'')+
       field('Catatan tindak lanjut (tanpa data sensitif)','<textarea id="eNote" maxlength="300"></textarea>',true)+
       '</div><div class="modalactions"><button type="button" class="btn ghost" data-close="detailModal">Batal</button><button class="btn">Simpan</button></div></form>';
   }
+  const canReveal=canUpdate()&&c.nikLast4,canSetNik=role()!=='desa'||!c.nikLast4;
+  const nikBox='<div class="nikbox"><div><small>NIK</small><b id="nikValue">'+(c.nikLast4?'•••• •••• •••• '+esc(c.nikLast4):'Belum diisi')+'</b></div>'+(canReveal?'<button class="action" id="nikShow">Lihat (PIN)</button>':'')+(canSetNik?'<button class="action" id="nikEdit">'+(c.nikLast4?'Ubah':'Isi NIK')+'</button>':'')+'</div>';
   const hist=c.history.length?'<hr><b>Riwayat tindak lanjut</b><ul class="history">'+[...c.history].reverse().map(h=>'<li>'+esc(h.action)+(h.note?'<br>“'+esc(h.note)+'”':'')+'<small>'+esc(new Date(h.at).toLocaleString('id-ID'))+' · '+esc(h.by)+'</small></li>').join('')+'</ul>':'';
-  modal('Kasus '+c.id,c.name+' · '+c.region,'<div class="detailgrid">'+info.map(([k,v])=>'<div>'+k+'</div><div>'+esc(v)+'</div>').join('')+'</div>'+form+hist);
+  modal('Kasus '+c.id,c.name+' · '+c.region,nikBox+'<div class="detailgrid">'+info.map(([k,v])=>'<div>'+k+'</div><div>'+esc(v)+'</div>').join('')+'</div>'+form+hist);
   $('caseForm')?.addEventListener('submit',e=>{e.preventDefault();saveCase(c)});
+  $('nikShow')?.addEventListener('click',()=>askPin(c));
+  $('nikEdit')?.addEventListener('click',()=>askNik(c));
 }
 function saveCase(c){
   const note=$('eNote').value.trim();
@@ -261,18 +266,16 @@ function saveCase(c){
   const next={status:$('eStatus').value,visitDate:$('eVisit').value};
   if(isAdmin()){
     next.priority=$('ePriority').value;next.dueDate=$('eDue').value;
-    if(mode==='local')next.companion=$('eCompanion').value.trim()||'Belum ditugaskan';
-    else next.companionUser=$('eOfficer').value;
+    next.companionUser=$('eOfficer').value;
   }
   const changes=Object.fromEntries(Object.entries(next).filter(([k,v])=>String(c[k]||'')!==v));
   if(!Object.keys(changes).length&&!note){closeModal('detailModal');return}
   const labels={status:'Status',visitDate:'Jadwal kunjungan',priority:'Prioritas',dueDate:'Tenggat',companion:'Pendamping',companionUser:'Pendamping'};
   Object.assign(c,changes);
   if('companionUser'in changes)c.companion=officers.find(o=>o.username===changes.companionUser)?.name||'Belum ditugaskan';
-  c.history.push({at:new Date().toISOString(),by:mode==='local'?'Anda':session.user.name,action:Object.keys(changes).map(k=>labels[k]+': '+(k==='companionUser'?c.companion:k.endsWith('Date')?fmtDate(changes[k]):changes[k]||'dikosongkan')).join('; ')||'Catatan tindak lanjut',note});
+  c.history.push({at:new Date().toISOString(),by:session.user.name,action:Object.keys(changes).map(k=>labels[k]+': '+(k==='companionUser'?c.companion:k.endsWith('Date')?fmtDate(changes[k]):changes[k]||'dikosongkan')).join('; ')||'Catatan tindak lanjut',note});
   persist();closeModal('detailModal');render();
-  if(mode==='apps_script'){enqueue({action:'updateCase',id:c.id,baseRev:c.rev,changes,note});toast('Perubahan disimpan. Mengirim…')}
-  else toast('Perubahan tersimpan di perangkat.');
+  enqueue({action:'updateCase',id:c.id,baseRev:c.rev,changes,note});toast('Perubahan disimpan. Mengirim…');
 }
 function openReg(id){
   const r=regs.find(x=>x.id===id);
@@ -281,8 +284,42 @@ function openReg(id){
 function exportCSV(){
   // Awalan kutip mencegah isian dijalankan sebagai rumus di Excel.
   const safe=x=>{x=String(x??'');return'"'+(/^[=+\-@]/.test(x)?"'":'')+x.replace(/"/g,'""')+'"'};
-  const rows=[['Nomor','Nama contoh','Kategori','Wilayah','Kebutuhan','Status','Prioritas','Pendamping','Pelapor','Tanggal','Tenggat','Kunjungan'],...cases.map(c=>[c.id,c.name,c.category,c.region,c.need,c.status,c.priority,c.companion,c.reporter,c.date,c.dueDate,c.visitDate])];
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+rows.map(r=>r.map(safe).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download='peluk-mantan-data-simulasi.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  const rows=[['Nomor','Nama','Kategori','Wilayah','Kebutuhan','Status','Prioritas','Pendamping','Pelapor','Tanggal','Tenggat','Kunjungan'],...cases.map(c=>[c.id,c.name,c.category,c.region,c.need,c.status,c.priority,c.companion,c.reporter,c.date,c.dueDate,c.visitDate])];
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+rows.map(r=>r.map(safe).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download='peluk-mantan-kasus.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+
+/* ---------- NIK & PIN ---------- */
+let nikTimer;
+function hideNik(){clearTimeout(nikTimer);const el=$('nikValue');if(el&&el.dataset.mask){el.textContent=el.dataset.mask;delete el.dataset.mask}}
+const pinField=(id,label)=>field(label,'<input id="'+id+'" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="off">');
+function askPin(c){
+  if(!navigator.onLine)return toast('NIK hanya bisa dilihat saat online.');
+  if(!session.user.hasPin)return makePin(()=>askPin(c));
+  authForm('Masukkan PIN','NIK tampil 30 detik. Setiap akses dicatat.',pinField('vPin','PIN 6 angka'),'Tampilkan NIK',async()=>{
+    const out=await api('revealNik',{id:c.id,pin:$('vPin').value});
+    closeModal('authModal');
+    const el=$('nikValue');if(!el)return;
+    hideNik();el.dataset.mask=el.textContent;el.textContent=out.nik;nikTimer=setTimeout(hideNik,30000);
+  });
+}
+function makePin(then){
+  authForm('Buat PIN','PIN melindungi akses NIK. Masukkan sandi akun untuk konfirmasi.',pass('pPass','Sandi akun','current-password')+pinField('pPin','PIN baru (6 angka)')+pinField('pPin2','Ulangi PIN'),'Simpan PIN',async()=>{
+    if($('pPin').value!==$('pPin2').value)throw new Error('PIN tidak sama.');
+    const out=await api('setPin',{password:$('pPass').value,pin:$('pPin').value});
+    session.user=out.user;store.set('pm_session',session);closeModal('authModal');toast('PIN disimpan.');then?.();
+  });
+}
+function askNik(c){
+  if(!navigator.onLine||myQueue().length)return toast('Isi NIK saat online dan antrean sudah terkirim.');
+  authForm('Isi NIK','Dienkripsi di server. Masukkan hanya NIK yang sah diproses.',field('NIK (16 angka)','<input id="nNik" inputmode="numeric" pattern="[0-9]{16}" maxlength="16" required autocomplete="off">'),'Simpan NIK',async()=>{
+    const out=await api('setNik',{id:c.id,nik:$('nNik').value});
+    cases[cases.findIndex(x=>x.id===c.id)]=normalize(out.case);persist();render();closeModal('authModal');openCase(c.id);toast('NIK tersimpan.');
+  });
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)hideNik()});
+async function loadAudit(){
+  try{const out=await api('listAudit');$('audit').innerHTML=out.audit.map(a=>'<tr>'+cell('Waktu',esc(new Date(a.at).toLocaleString('id-ID')))+cell('Akun',esc(a.username))+cell('Tindakan',esc(a.action))+cell('Objek',esc(a.target||'—'))+cell('Hasil',esc(a.result))+'</tr>').join('')||'<tr><td colspan="5" class="empty">Belum ada catatan.</td></tr>'}
+  catch(e){handleError(e)}
 }
 
 /* ---------- Login & akun ---------- */
@@ -302,18 +339,19 @@ function openLogin(){
     session=null;
     const out=await api('login',{username:$('lUser').value.trim(),password:$('lPass').value});
     session={token:out.token,user:out.user};store.set('pm_session',session);
-    closeModal('authModal');loadCases();render();toast('Selamat datang, '+out.user.name+'.');await syncNow(true);
+    closeModal('authModal');loadCases();render();toast('Selamat datang, '+out.user.name+'.');
+    if(out.user.mustChange)openAccount();else await syncNow(true);
   });
 }
 function openAccount(){
-  if(mode==='local')return showPage('backend');
   if(!session)return openLogin();
   const u=session.user;
-  authForm(u.name,ROLES[u.role]+(u.region?' · '+u.region:''),pass('oldPass','Sandi lama','current-password')+pass('newPass','Sandi baru (minimal 8 karakter)','new-password'),'Ganti sandi',async()=>{
+  authForm(u.mustChange?'Ganti sandi awal':u.name,u.mustChange?'Wajib diganti sebelum memakai aplikasi.':ROLES[u.role]+(u.region?' · '+u.region:''),pass('oldPass','Sandi lama','current-password')+pass('newPass','Sandi baru (minimal 8 karakter)','new-password'),'Ganti sandi',async()=>{
     await api('changePassword',{oldPassword:$('oldPass').value,newPassword:$('newPass').value});
     session=null;store.del('pm_session');loadCases();render();openLogin();toast('Sandi diganti. Silakan masuk kembali.');
-  },'<hr><button class="btn ghost" id="logoutBtn">Keluar</button>');
+  },'<hr><div class="modalactions">'+(u.mustChange||u.role==='desa'?'':'<button class="btn ghost" id="pinBtn">'+(u.hasPin?'Ganti PIN':'Buat PIN')+'</button>')+'<button class="btn ghost" id="logoutBtn">Keluar</button></div>');
   $('logoutBtn').addEventListener('click',logout);
+  $('pinBtn')?.addEventListener('click',()=>makePin());
 }
 async function logout(){
   if(myQueue().length&&!confirm('Masih ada perubahan yang belum terkirim. Tetap keluar? (Akan dikirim saat akun ini masuk lagi.)'))return;
@@ -351,9 +389,7 @@ function setGasStatus(message,kind){
 }
 function renderBackendSettings(){
   if(document.activeElement!==$('gasUrl'))$('gasUrl').value=gasUrl();
-  $('localState').textContent=mode==='local'?'Aktif':'Tersedia';$('localState').className='tag '+(mode==='local'?'green':'');
-  $('remoteState').textContent=mode==='apps_script'?'Aktif':'Belum aktif';$('remoteState').className='tag '+(mode==='apps_script'?'green':'');
-  setGasStatus(mode==='apps_script'?'Mode Apps Script aktif. Gunakan hanya data simulasi.':'Mode lokal aktif. Data hanya ada di perangkat ini.',mode==='apps_script'?'ok':'');
+  setGasStatus('Tekan Tes koneksi untuk memeriksa backend.');
   renderNet();
 }
 function saveGasUrl(){
@@ -367,8 +403,8 @@ async function checkBackend(){
   let data;
   try{data=await api('ping',{token:undefined})}
   catch(e){if(/tidak dikenal/.test(e.message))e.message='Backend masih versi lama. Salin Code.gs terbaru lalu Deploy → New version.';throw e}
-  if(!(parseFloat(data.version)>=0.4))throw new Error('Backend masih v'+data.version+'. Salin Code.gs terbaru lalu Deploy → New version.');
-  if(!data.databaseReady)throw new Error('Database belum siap. Jalankan setupDemoDatabase() pada Apps Script.');
+  if(!(parseFloat(data.version)>=1))throw new Error('Backend masih v'+data.version+'. Salin Code.gs terbaru lalu Deploy → New version.');
+  if(!data.databaseReady)throw new Error('Database belum siap. Jalankan setupDatabase() pada Apps Script.');
   return data;
 }
 async function testGasConnection(){
@@ -380,23 +416,8 @@ async function testGasConnection(){
 async function diagnose(){
   let get='gagal';
   try{const r=await fetch(gasUrl(),{cache:'no-store',signal:AbortSignal.timeout(30000)});const d=await r.json();get='berhasil (backend v'+d.version+')'}catch(e){}
-  return'Uji GET: '+get+'. Uji POST: gagal. Alamat diuji: …'+gasUrl().slice(-20)+' · aplikasi v0.4.1';
+  return'Uji GET: '+get+'. Uji POST: gagal. Alamat diuji: …'+gasUrl().slice(-20)+' · aplikasi v1.0.0';
 }
-async function enableGasMode(){
-  setGasStatus('Memeriksa backend…');
-  try{await checkBackend()}catch(e){return setGasStatus(e.message,'error')}
-  mode='apps_script';store.setRaw('pm_backend_mode',mode);loadCases();render();renderBackendSettings();
-  if(session)syncNow(true);else openLogin();
-}
-function useLocalMode(){mode='local';store.setRaw('pm_backend_mode',mode);loadCases();render();renderBackendSettings();toast('Sumber data lokal diaktifkan.')}
-function importLocalCases(){
-  if(mode!=='apps_script'||!session||!isAdmin())return toast('Masuk sebagai admin dalam mode Apps Script.');
-  const local=store.get('pm_cases',seed()).map(normalize).filter(c=>role()==='admin_provinsi'||c.region===session.user.region);
-  if(!local.length||!confirm('Salin '+local.length+' laporan contoh ke backend sebagai laporan baru?'))return;
-  local.forEach(c=>{const{history,companion,companionUser,visitDate,rev,status,...data}=c;outbox.push({user:session.user.username,opId:'imp-'+c.id,action:'createCase',case:data})});
-  saveOutbox();syncNow();
-}
-
 /* ---------- Inisialisasi ---------- */
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.page)));
 ['menuBtn','moreBtn'].forEach(id=>$(id).addEventListener('click',e=>{e.stopPropagation();$('sidebar').classList.toggle('open')}));
@@ -412,12 +433,12 @@ document.addEventListener('click',e=>{
   if($('sidebar').classList.contains('open')&&!e.target.closest('#sidebar'))$('sidebar').classList.remove('open');
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.modal.show').forEach(m=>m.classList.remove('show'))});
-window.addEventListener('online',()=>{renderNet();if(mode==='apps_script'&&session)syncNow(true)});
+window.addEventListener('online',()=>{renderNet();if(session)syncNow(true)});
 window.addEventListener('offline',renderNet);
 let installEvent;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e;$('installBtn').hidden=false});
 $('installBtn').addEventListener('click',()=>{installEvent?.prompt();$('installBtn').hidden=true});
 
 loadCases();render();
-if(mode==='apps_script'&&session)syncNow(true);
+if(session)syncNow(true);else openLogin();
 if('serviceWorker'in navigator&&location.protocol.startsWith('http'))window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));

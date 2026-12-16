@@ -2,20 +2,18 @@
 
 Dokumen ini menyiapkan backend prototipe dengan data simulasi. PWA tetap di GitHub Pages. Produksi nantinya harus dipindahkan ke infrastruktur resmi Pemprov Kepri setelah persetujuan pemilik sistem, pengelola keamanan, dan dasar pemrosesan data tersedia.
 
-## Arsitektur v0.4
+## Versi 1.0
 
-- Frontend: GitHub Pages. Backend: Apps Script Web App. Penyimpanan: sheet `Cases` dan `Users`.
-- Semua data dan sandi dikirim lewat POST; GET hanya untuk ping.
-- Data tetap hanya nama samaran dan data simulasi.
+- Backend: Apps Script Web App; sheet `Cases`, `Users`, `Audit`.
+- NIK dienkripsi; kunci `PELUK_MANTAN_SECRET` ada di Script Properties. **Bila kunci hilang, NIK dan PIN tidak dapat dipulihkan.** Simpan salinannya di tempat aman.
+- Jangan bagikan spreadsheet atau akses editor. Editor project dapat membaca kunci.
 
 ## Memperbarui dari v0.4
 
-1. Ganti isi Code.gs di editor dengan versi terbaru, lalu simpan.
-2. Jalankan setupDemoDatabase() sekali. Data kasus lama tidak dihapus; kolom baru ditambahkan di belakang.
-3. Catat sandi superadmin dari Execution log.
-4. Deploy → Manage deployments → Edit → New version → Deploy (URL tetap sama).
-
-Kasus lama tidak punya pembuat atau petugas, sehingga hanya terlihat oleh admin.
+1. Ganti isi Code.gs, simpan, lalu jalankan setupDatabase() sekali.
+2. Deploy → Manage deployments → Edit → Version: New version. Execute as: Me. Akses: Anyone (Siapa saja).
+3. Gabungkan kode frontend ke main.
+4. Data uji di spreadsheet tidak terhapus otomatis; hapus barisnya (kecuali header) sebelum memakai data asli.
 
 ## A. Buat project Apps Script
 
@@ -29,7 +27,7 @@ Kasus lama tidak punya pembuat atau petugas, sehingga hanya terlihat oleh admin.
 
 ## B. Buat database simulasi
 
-1. Pilih fungsi setupDemoDatabase lalu klik Run, dan berikan izin Google Sheets.
+1. Pilih fungsi setupDatabase lalu klik Run, dan berikan izin Google Sheets.
 2. Buka Execution log: catat **sandi sementara superadmin**.
 3. Bila sandi terlupa, jalankan resetSuperadminPassword().
 
@@ -48,33 +46,22 @@ Agar aplikasi di GitHub Pages dapat memanggil backend, pilih akses **Anyone**. D
 
 Setiap kali Code.gs diperbarui, lakukan Deploy → Manage deployments → Edit → New version → Deploy agar Web App mengikuti kode terbaru.
 
-## D. Hubungkan ke PWA
+## D. Hubungkan dan hak akses
 
-1. Menu Pengaturan Backend → tempel URL /exec → Simpan URL → Tes koneksi.
-2. Klik Gunakan Apps Script, lalu masuk sebagai `superadmin`.
-3. Ganti sandi (klik nama akun di kanan atas).
-4. Buat akun di menu Kelola Akun.
+Pengaturan Backend → isi URL /exec → Tes koneksi → masuk. Sandi awal wajib diganti.
 
-## E. Hak akses
-
-| Peran | Melihat | Membuat laporan | Mengubah |
+| Peran | Kasus | Isi NIK | Lihat NIK (PIN) |
 |---|---|---|---|
-| Admin Provinsi | semua | semua wilayah | status, pendamping, prioritas, tenggat, jadwal, akun |
-| Admin Kab/Kota | wilayahnya | wilayahnya | status, pendamping, prioritas, tenggat, jadwal |
-| Petugas | kasus yang ditugaskan | — | status, jadwal, catatan |
-| Desa/Kelurahan | usulannya sendiri | wilayahnya | — |
+| Admin Provinsi | semua | ya | ya |
+| Admin Kab/Kota | wilayahnya | ya | ya |
+| Petugas | yang ditugaskan | ya | ya |
+| Desa/Kelurahan | usulannya | hanya bila kosong | tidak |
 
-## F. API (POST, body JSON text/plain)
+PIN 6 angka dibuat tiap pengguna; 5 kali salah terkunci 15 menit. Akses NIK tercatat di sheet Audit.
 
-`ping`, `login`, `logout`, `me`, `changePassword`, `listCases`, `createCase`, `updateCase`, `listUsers`, `saveUser`. Selain ping dan login, sertakan `token` (berlaku 6 jam).
+## E. Sebelum memakai data asli
 
-## G. Pemecahan masalah
-
-- "Backend masih versi lama": deploy ulang dengan New version.
-- databaseReady false: jalankan setupDemoDatabase().
-- Akun terkunci: 5 kali gagal, tunggu 15 menit.
-- "Kasus sudah diubah pengguna lain": muat ulang lalu ulangi perubahan.
-
-## H. Produksi
-
-Lihat [PRODUCTION_MIGRATION.md](./PRODUCTION_MIGRATION.md).
+- Persetujuan instansi, dasar pemrosesan, dan penilaian dampak pelindungan data.
+- Gunakan akun Google milik instansi, bukan pribadi.
+- Cadangan berkala (belum otomatis).
+- Migrasi ke server resmi: [PRODUCTION_MIGRATION.md](./PRODUCTION_MIGRATION.md).

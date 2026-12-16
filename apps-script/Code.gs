@@ -1,21 +1,25 @@
 /**
- * PELUK MANTAN — Backend Apps Script v0.4 (PROTOTIPE)
- * Hanya untuk data simulasi. Jangan simpan identitas kependudukan atau data sensitif.
+ * PELUK MANTAN — Backend Apps Script v1.0
+ * NIK disimpan terenkripsi; kuncinya ada di Script Properties, bukan di spreadsheet.
+ * Jangan bagikan spreadsheet maupun akses editor project ini.
  *
- * Jalankan setupDemoDatabase() satu kali dari editor. Akun superadmin dan sandi
+ * Jalankan setupDatabase() dari editor (juga setelah memperbarui kode). Akun superadmin dan sandi
  * sementaranya tampil di Execution log.
  */
 
 const APP_NAME = "PELUK MANTAN";
-const APP_VERSION = "0.4.0";
+const APP_VERSION = "1.0.0";
 const PROP_DB_ID = "PELUK_MANTAN_DEMO_SPREADSHEET_ID";
 const SHEET_CASES = "Cases";
 const SHEET_USERS = "Users";
+const SHEET_AUDIT = "Audit";
+const AUDIT_HEADERS = ["at", "username", "action", "target", "result"];
+const PROP_KEY = "PELUK_MANTAN_SECRET";
 
 // Kolom baru ditambahkan di belakang agar data v0.3 tetap terbaca.
 const CASE_HEADERS = ["id", "name", "category", "region", "need", "status", "companion", "reporter", "date", "notes", "updatedAt",
-  "priority", "dueDate", "visitDate", "companionUser", "createdBy", "rev", "history"];
-const USER_HEADERS = ["username", "name", "role", "region", "active", "salt", "hash"];
+  "priority", "dueDate", "visitDate", "companionUser", "createdBy", "rev", "history", "nikEnc", "nikLast4"];
+const USER_HEADERS = ["username", "name", "role", "region", "active", "salt", "hash", "mustChange", "pinSalt", "pinHash"];
 
 const STATUSES = ["Baru", "Diverifikasi", "Menunggu petugas", "Dijadwalkan", "Pendampingan", "Dalam proses Dukcapil", "Selesai", "Terkendala"];
 const PRIORITIES = ["Normal", "Tinggi", "Mendesak"];
@@ -27,7 +31,7 @@ const HASH_ROUNDS = 1000;
 const MAX_LOGIN_FAILS = 5;
 const MAX_HISTORY = 40;
 
-function setupDemoDatabase() {
+function setupDatabase() {
   const props = PropertiesService.getScriptProperties();
   let id = props.getProperty(PROP_DB_ID);
   let ss = null;
@@ -35,28 +39,33 @@ function setupDemoDatabase() {
     try { ss = SpreadsheetApp.openById(id); } catch (err) { ss = null; }
   }
   if (!ss) {
-    ss = SpreadsheetApp.create("PELUK MANTAN — DATABASE SIMULASI");
+    ss = SpreadsheetApp.create("PELUK MANTAN — DATABASE (RAHASIA)");
     props.setProperty(PROP_DB_ID, ss.getId());
   }
   ensureSheet_(ss, SHEET_CASES, CASE_HEADERS);
   const users = ensureSheet_(ss, SHEET_USERS, USER_HEADERS);
 
+  ensureSheet_(ss, SHEET_AUDIT, AUDIT_HEADERS);
+  // Kunci dibuat sekali. Bila hilang, seluruh NIK dan PIN tidak dapat dibaca lagi.
+  if (!props.getProperty(PROP_KEY)) props.setProperty(PROP_KEY, Utilities.getUuid() + Utilities.getUuid() + Utilities.getUuid());
+
   if (users.getLastRow() < 2) {
     const password = randomPassword_();
-    writeUser_({ username: "superadmin", name: "Superadmin Simulasi", role: "admin_provinsi", region: "", active: "ya" }, password);
+    writeUser_({ username: "superadmin", name: "Superadmin", role: "admin_provinsi", region: "", active: "ya", mustChange: "ya" }, password);
     Logger.log("AKUN AWAL  ->  nama pengguna: superadmin   sandi sementara: " + password);
     Logger.log("Segera ganti sandi setelah masuk pertama kali.");
   }
-  Logger.log("Database simulasi siap: " + ss.getUrl());
+  Logger.log("Database siap: " + ss.getUrl());
   return { ok: true, app: APP_NAME, version: APP_VERSION };
 }
 
 /** Jalankan dari editor bila sandi superadmin terlupa. */
 function resetSuperadminPassword() {
   const user = findUser_("superadmin");
-  if (!user) throw new Error("Akun superadmin tidak ditemukan. Jalankan setupDemoDatabase().");
+  if (!user) throw new Error("Akun superadmin tidak ditemukan. Jalankan setupDatabase().");
   const password = randomPassword_();
   user.active = "ya";
+  user.mustChange = "ya";
   writeUser_(user, password);
   Logger.log("Sandi sementara superadmin yang baru: " + password);
 }
@@ -79,6 +88,9 @@ function doPost(e) {
     if (action === "login") return json_(ok_(login_(body)));
 
     const user = requireUser_(body.token);
+    if (user.mustChange === "ya" && ["logout", "me", "changePassword"].indexOf(action) === -1) {
+      throw error_("MUST_CHANGE", "Ganti sandi awal terlebih dahulu.");
+    }
     switch (action) {
       case "logout":
         CacheService.getScriptCache().remove("s:" + body.token);
@@ -88,6 +100,10 @@ function doPost(e) {
       case "listCases": return json_(ok_({ cases: listCases_(user), officers: listOfficers_(user) }));
       case "createCase": return json_(ok_({ case: withLock_(function () { return createCase_(user, body.case); }) }));
       case "updateCase": return json_(ok_({ case: withLock_(function () { return updateCase_(user, body); }) }));
+      case "setPin": return json_(ok_(withLock_(function () { return setPin_(user, body); })));
+      case "setNik": return json_(ok_({ case: withLock_(function () { return setNik_(user, body); }) }));
+      case "revealNik": return json_(ok_(revealNik_(user, body)));
+      case "listAudit": return json_(ok_({ audit: listAudit_(user) }));
       case "listUsers": return json_(ok_({ users: listUsers_(user) }));
       case "saveUser": return json_(ok_(withLock_(function () { return saveUser_(user, body.user || {}); })));
       default: throw new Error("Aksi tidak dikenal.");
@@ -103,10 +119,11 @@ function ping_() {
   if (id) {
     try {
       const ss = SpreadsheetApp.openById(id);
-      ready = !!(ss.getSheetByName(SHEET_CASES) && ss.getSheetByName(SHEET_USERS));
+      ready = !!(ss.getSheetByName(SHEET_CASES) && ss.getSheetByName(SHEET_USERS) && ss.getSheetByName(SHEET_AUDIT)
+        && PropertiesService.getScriptProperties().getProperty(PROP_KEY));
     } catch (ignored) { ready = false; }
   }
-  return { ok: true, app: APP_NAME, version: APP_VERSION, mode: "SIMULATION_ONLY", databaseReady: ready };
+  return { ok: true, app: APP_NAME, version: APP_VERSION, databaseReady: ready };
 }
 
 /* ---------- Akun dan sesi ---------- */
@@ -122,12 +139,14 @@ function login_(body) {
   const user = findUser_(username);
   if (!user || user.active !== "ya" || hash_(password, user.salt) !== user.hash) {
     cache.put(failKey, String(fails + 1), 900);
+    if (user) audit_(username, "masuk", "", "gagal");
     throw error_("AUTH", "Nama pengguna atau sandi salah.");
   }
   cache.remove(failKey);
   const token = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, "");
   // Sidik sandi disimpan di sesi: ganti/reset sandi otomatis mengakhiri sesi lama.
   cache.put("s:" + token, JSON.stringify({ u: user.username, h: user.hash.slice(0, 12) }), SESSION_SECONDS);
+  audit_(user.username, "masuk", "", "berhasil");
   return { token: token, user: publicUser_(user) };
 }
 
@@ -144,6 +163,8 @@ function requireUser_(token) {
 function changePassword_(user, body) {
   if (hash_(String(body.oldPassword || ""), user.salt) !== user.hash) throw new Error("Sandi lama salah.");
   checkPassword_(body.newPassword);
+  if (body.newPassword === body.oldPassword) throw new Error("Sandi baru harus berbeda.");
+  user.mustChange = "";
   writeUser_(user, String(body.newPassword));
   return { relogin: true };
 }
@@ -178,7 +199,11 @@ function saveUser_(actor, input) {
   if (!existing && !password) throw new Error("Sandi awal wajib diisi.");
   if (password) checkPassword_(password);
   writeUser_({ username: username, name: name, role: role, region: region, active: active,
-    salt: existing ? existing.salt : "", hash: existing ? existing.hash : "" }, password);
+    salt: existing ? existing.salt : "", hash: existing ? existing.hash : "",
+    pinSalt: existing ? existing.pinSalt : "", pinHash: existing ? existing.pinHash : "",
+    // Sandi yang ditetapkan admin wajib diganti pemiliknya.
+    mustChange: password && username !== actor.username ? "ya" : (existing ? existing.mustChange : "") }, password);
+  audit_(actor.username, "simpan akun", username, "berhasil");
   return {};
 }
 
@@ -187,7 +212,7 @@ function checkPassword_(password) {
 }
 
 function publicUser_(u) {
-  return { username: u.username, name: u.name, role: u.role, region: u.region };
+  return { username: u.username, name: u.name, role: u.role, region: u.region, mustChange: u.mustChange === "ya", hasPin: !!u.pinHash };
 }
 
 function readUsers_() { return readRows_(sheet_(SHEET_USERS), USER_HEADERS); }
@@ -247,7 +272,7 @@ function createCase_(user, input) {
 
   const c = {
     id: String(input.id || ""),
-    name: text_(input.name, 70, "Nama contoh"),
+    name: text_(input.name, 70, "Nama"),
     category: text_(input.category, 80, "Kategori"),
     region: String(input.region || ""),
     need: text_(input.need, 80, "Kebutuhan"),
@@ -264,9 +289,8 @@ function createCase_(user, input) {
     rev: "1"
   };
   if (!/^PM-\d{4}-[A-Z0-9-]{3,15}$/i.test(c.id)) throw new Error("Nomor kasus tidak sesuai format.");
-  if (!/^(Warga|Anak|Inisial|Contoh|Test|Simulasi)\b/i.test(c.name)) {
-    throw new Error("Gunakan nama samaran seperti Warga A atau Inisial B.");
-  }
+  if (!c.name) throw new Error("Nama wajib diisi.");
+  const nik = input.nik ? checkNik_(input.nik) : "";
   if (REGIONS.indexOf(c.region) === -1) throw new Error("Wilayah tidak dikenal.");
   if (user.role !== "admin_provinsi" && c.region !== user.region) throw error_("FORBIDDEN", "Anda hanya dapat membuat kasus di " + user.region + ".");
   if (!c.category || !c.need) throw new Error("Kategori dan kebutuhan wajib diisi.");
@@ -278,9 +302,11 @@ function createCase_(user, input) {
     if (existing.createdBy === user.username && existing.name === c.name) return toClient_(existing);
     throw error_("CONFLICT", "Nomor kasus " + c.id + " sudah dipakai.");
   }
+  if (nik) sealNik_(c, nik);
   c.history = JSON.stringify([entry_(user, "Laporan dibuat", "", "")]);
   c.updatedAt = new Date().toISOString();
   writeRow_(sheet, CASE_HEADERS, "id", c);
+  if (nik) audit_(user.username, "isi NIK", c.id, "berhasil");
   return toClient_(c);
 }
 
@@ -349,9 +375,110 @@ function parseHistory_(raw) {
 
 function toClient_(c) {
   const out = {};
-  CASE_HEADERS.forEach(function (h) { out[h] = c[h] || ""; });
+  CASE_HEADERS.forEach(function (h) { if (h !== "nikEnc") out[h] = c[h] || ""; });
   out.history = parseHistory_(c.history);
   return out;
+}
+
+/* ---------- NIK, PIN, audit ---------- */
+
+function checkNik_(value) {
+  const nik = String(value || "").trim();
+  if (!/^\d{16}$/.test(nik)) throw new Error("NIK harus 16 angka.");
+  return nik;
+}
+
+function secret_() {
+  const key = PropertiesService.getScriptProperties().getProperty(PROP_KEY);
+  if (!key) throw new Error("Kunci belum dibuat. Jalankan setupDatabase().");
+  return key;
+}
+
+// Aliran kunci HMAC-SHA256 per IV, lalu tanda HMAC (encrypt-then-MAC).
+// NIK hanya 16 byte, cukup satu blok. Tanda terikat ke nomor kasus.
+function mac_(label, data) {
+  return Utilities.base64Encode(Utilities.computeHmacSha256Signature(data, secret_() + "|" + label));
+}
+
+function sealNik_(c, nik) {
+  const iv = Utilities.getUuid();
+  const stream = Utilities.computeHmacSha256Signature(iv, secret_() + "|enc");
+  const cipher = nik.split("").map(function (ch, i) {
+    return ("0" + ((ch.charCodeAt(0) ^ (stream[i] & 255)) & 255).toString(16)).slice(-2);
+  }).join("");
+  c.nikEnc = "v1:" + iv + ":" + cipher + ":" + mac_("mac", c.id + "|" + iv + "|" + cipher);
+  c.nikLast4 = nik.slice(-4);
+}
+
+function openNik_(c) {
+  const p = String(c.nikEnc || "").split(":");
+  if (p.length !== 4 || mac_("mac", c.id + "|" + p[1] + "|" + p[2]) !== p[3]) throw new Error("Data NIK rusak atau kunci tidak cocok.");
+  const stream = Utilities.computeHmacSha256Signature(p[1], secret_() + "|enc");
+  return p[2].match(/../g).map(function (hex, i) { return String.fromCharCode(parseInt(hex, 16) ^ (stream[i] & 255)); }).join("");
+}
+
+function setPin_(user, body) {
+  if (hash_(String(body.password || ""), user.salt) !== user.hash) throw new Error("Sandi salah.");
+  const pin = String(body.pin || "");
+  if (!/^\d{6}$/.test(pin) || /^(\d)\1{5}$/.test(pin) || pin === "123456" || pin === "654321") {
+    throw new Error("PIN harus 6 angka dan tidak mudah ditebak.");
+  }
+  user.pinSalt = Utilities.getUuid().replace(/-/g, "");
+  // Kunci rahasia ikut di-hash agar PIN tidak bisa ditebak dari spreadsheet saja.
+  user.pinHash = hash_(pin + "|" + secret_(), user.pinSalt);
+  writeUser_(user);
+  audit_(user.username, "atur PIN", "", "berhasil");
+  return { user: publicUser_(user) };
+}
+
+function caseForNik_(user, id) {
+  const c = readRows_(sheet_(SHEET_CASES), CASE_HEADERS).filter(function (x) { return x.id === String(id || ""); })[0];
+  if (!c || !canSee_(user, c)) throw error_("FORBIDDEN", "Kasus tidak ditemukan atau di luar wewenang Anda.");
+  return c;
+}
+
+function setNik_(user, body) {
+  const c = caseForNik_(user, body.id);
+  if (user.role === "desa" && c.nikEnc) throw error_("FORBIDDEN", "NIK sudah terisi. Minta admin untuk memperbaikinya.");
+  sealNik_(c, checkNik_(body.nik));
+  const history = parseHistory_(c.history);
+  history.push(entry_(user, "NIK diisi/diperbarui", "", ""));
+  c.history = JSON.stringify(history.slice(-MAX_HISTORY));
+  c.rev = String(Number(c.rev || 0) + 1);
+  c.updatedAt = new Date().toISOString();
+  writeRow_(sheet_(SHEET_CASES), CASE_HEADERS, "id", c);
+  audit_(user.username, "isi NIK", c.id, "berhasil");
+  return toClient_(c);
+}
+
+function revealNik_(user, body) {
+  requireRole_(user, ["admin_provinsi", "admin_kabkota", "petugas"]);
+  const c = caseForNik_(user, body.id);
+  if (!c.nikEnc) throw new Error("Kasus ini belum memiliki NIK.");
+  if (!user.pinHash) throw error_("NO_PIN", "Buat PIN terlebih dahulu.");
+  const cache = CacheService.getScriptCache();
+  const failKey = "p:" + user.username;
+  const fails = withLock_(function () { return Number(cache.get(failKey) || 0); });
+  if (fails >= MAX_LOGIN_FAILS) throw error_("LOCKED", "PIN terkunci. Coba lagi dalam 15 menit.");
+  // Hitung percobaan sebelum memeriksa agar tidak bisa diakali dengan permintaan serentak.
+  withLock_(function () { cache.put(failKey, String(Number(cache.get(failKey) || 0) + 1), 900); });
+  if (hash_(String(body.pin || "") + "|" + secret_(), user.pinSalt) !== user.pinHash) {
+    audit_(user.username, "lihat NIK", c.id, "PIN salah");
+    throw error_("PIN", "PIN salah.");
+  }
+  cache.remove(failKey);
+  audit_(user.username, "lihat NIK", c.id, "berhasil");
+  return { nik: openNik_(c) };
+}
+
+function audit_(username, action, target, result) {
+  const sheet = sheet_(SHEET_AUDIT);
+  sheet.appendRow([new Date().toISOString(), username, action, target, result]);
+}
+
+function listAudit_(user) {
+  requireRole_(user, ["admin_provinsi"]);
+  return readRows_(sheet_(SHEET_AUDIT), AUDIT_HEADERS).slice(-100).reverse();
 }
 
 /* ---------- Validasi ---------- */
@@ -401,7 +528,7 @@ function ensureSheet_(ss, name, headers) {
 function sheet_(name) {
   const id = PropertiesService.getScriptProperties().getProperty(PROP_DB_ID);
   const sheet = id ? SpreadsheetApp.openById(id).getSheetByName(name) : null;
-  if (!sheet) throw new Error("Database belum disiapkan. Jalankan setupDemoDatabase().");
+  if (!sheet) throw new Error("Database belum disiapkan. Jalankan setupDatabase().");
   return sheet;
 }
 
