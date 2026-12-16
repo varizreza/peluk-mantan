@@ -6,24 +6,25 @@ Slogan: *Hadir Mendampingi, Memudahkan Administrasi Kependudukan.*
 ## Aplikasi
 - Website: https://varizreza.github.io/peluk-mantan/
 - Repository: https://github.com/varizreza/peluk-mantan
+- Backend demo Apps Script: dikonfigurasi pada PWA; URL default berasal dari deployment yang disampaikan pengelola.
 
 ## Arsitektur v0.3 — Hybrid
 - Frontend PWA: GitHub Pages.
 - Backend prototipe: Google Apps Script Web App.
-- Database prototipe: Google Sheets dengan data simulasi saja.
+- Database prototipe: Google Sheets berisi data sintetis.
 - Target produksi: migrasi ke server dan database resmi Pemprov Kepri setelah tata kelola, keamanan, dan persetujuan integrasi tersedia.
 
-## Fitur
-- Dashboard kasus dan rujukan regulasi.
+## Fitur v0.3
+- Dashboard ringkasan kasus dan rujukan regulasi.
 - Pelaporan warga dan manajemen kasus.
-- Pengaturan backend untuk URL Apps Script.
-- Tes koneksi, pilih penyimpanan lokal/Apps Script, tarik data, dan kirim data simulasi.
-- Katalog regulasi.
+- Pengaturan Backend: URL Apps Script, tes koneksi, pilih sumber data lokal/Apps Script.
+- Sinkronisasi kasus simulasi ke/dari Google Sheets.
+- Ekspor data demonstrasi ke CSV.
+- Katalog regulasi dan panduan pengguna.
 - PWA manifest dan service worker.
-- Blueprint dan manual book.
 
-## Struktur
-- index.html — frontend aplikasi.
+## Struktur utama
+- index.html — frontend PWA.
 - manifest.webmanifest — konfigurasi PWA.
 - sw.js — cache aplikasi.
 - assets/icon.svg — ikon.
@@ -31,25 +32,28 @@ Slogan: *Hadir Mendampingi, Memudahkan Administrasi Kependudukan.*
 - apps-script/appsscript.json — manifest Apps Script.
 - docs/BLUEPRINT.md — blueprint inovasi.
 - docs/MANUAL_BOOK.md — manual book.
-- docs/APPS_SCRIPT_SETUP.md — petunjuk instalasi backend.
-- .github/workflows/pages.yml — deployment Pages.
+- docs/APPS_SCRIPT_SETUP.md — panduan setup backend.
+- docs/PRODUCTION_MIGRATION.md — jalur migrasi ke infrastruktur resmi.
+- .github/workflows/pages.yml — deployment GitHub Pages.
 
 ## Menjalankan lokal
 Jalankan dari folder repository:
     python -m http.server 8000
+Lalu buka http://localhost:8000.
 
-Buka http://localhost:8000.
+## Menyiapkan backend
+Ikuti docs/APPS_SCRIPT_SETUP.md. Buat project Apps Script, salin apps-script/Code.gs dan apps-script/appsscript.json, jalankan setupDemoDatabase(), deploy sebagai Web App, lalu masukkan URL /exec di menu Pengaturan Backend. URL default saat ini sudah diisi pada PWA dari endpoint yang diberikan pengelola; pengguna masih harus menekan Tes koneksi dan Gunakan Apps Script.
 
-## Setup backend
-Ikuti docs/APPS_SCRIPT_SETUP.md. Project Apps Script harus dibuat dan diotorisasi oleh pemilik akun Google. Jalankan setupDemoDatabase(), deploy sebagai Web App, lalu masukkan URL /exec pada menu Pengaturan Backend.
+## Peringatan keamanan
+**v0.3 adalah prototipe dengan data simulasi. Dilarang memasukkan data penduduk sebenarnya.** Deployment Apps Script yang dapat diakses publik dapat dibaca/ditulis pihak lain. Jangan gunakan NIK, nomor KK, nama lengkap, tanggal lahir lengkap, alamat rinci, nomor telepon, foto dokumen, biometrik, data kesehatan, atau informasi pribadi lain.
 
-## Batas keamanan
-**Versi ini masih prototipe. Jangan gunakan data penduduk sebenarnya.** Deployment Apps Script yang dapat dipanggil publik dapat dibaca/ditulis pihak lain. Validasi data demo bukan mekanisme autentikasi. Jangan masukkan NIK, nomor KK, alamat rinci, nomor telepon, foto dokumen, biometrik, atau data kesehatan. Jangan simpan rahasia/API key atau data pribadi pada GitHub.
+URL Web App bukan password. Validasi input demo bukan autentikasi. Jangan simpan kredensial/API secret atau data pribadi pada GitHub. Belum tersedia autentikasi/otorisasi produksi, pembatasan data berdasarkan wilayah, audit log server terverifikasi, enkripsi/retensi terkelola, backup/DR, SLA, atau integrasi SIAK.
 
-Belum tersedia autentikasi/otorisasi produksi, pembatasan data berdasarkan wilayah, audit log server yang terverifikasi, enkripsi/retensi terkelola, backup/DR, notifikasi lintas instansi, atau integrasi SIAK.
+## Produksi
+Google Apps Script + Sheets bukan database produksi untuk adminduk pada rancangan ini. Migrasi memerlukan server/database resmi Pemprov, autentikasi dan otorisasi server-side, audit, enkripsi, backup/DR, SOP, penilaian dampak pelindungan data, serta persetujuan integrasi. Lihat docs/PRODUCTION_MIGRATION.md.
 
 ## Deployment
-Workflow GitHub Actions pada .github/workflows/pages.yml akan deploy ke GitHub Pages pada push ke main. Lihat tab Actions untuk status deployment.
+GitHub Actions pada .github/workflows/pages.yml menjalankan deployment ke GitHub Pages setiap ada push ke main. Periksa tab Actions untuk statusnya.
 
 ## Regulasi
-Katalog adalah rujukan awal. Verifikasi status berlaku, perubahan, pencabutan, dan peraturan daerah melalui JDIH resmi serta bagian hukum sebelum dijadikan SOP.
+Katalog adalah rujukan awal. Verifikasi status berlaku, perubahan, pencabutan, serta peraturan daerah melalui JDIH resmi dan bagian hukum sebelum dijadikan SOP.
