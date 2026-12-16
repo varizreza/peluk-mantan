@@ -121,3 +121,43 @@ Sebelum pilot dengan data riil, siapkan dasar pemrosesan yang sah, pemberitahuan
 
 ## 13. Kontak dan pengelola
 Nama perangkat daerah, unit pengelola, kontak layanan, dan versi SOP harus diisi serta disahkan oleh instansi pemilik proses sebelum aplikasi dipublikasikan sebagai layanan resmi.
+
+
+## 14. Pengaturan Backend v0.3
+
+Menu **Pengaturan Backend** digunakan untuk menghubungkan PWA dengan Apps Script backend khusus data simulasi.
+
+### Menyimpan URL Web App
+1. Buka menu Pengaturan Backend.
+2. Tempel URL Web App Google Apps Script yang berakhiran /exec.
+3. Tekan Simpan URL.
+4. Tekan Tes koneksi.
+5. Respons yang benar menampilkan PELUK MANTAN versi 0.3.0 dan status database siap.
+
+URL disimpan pada localStorage browser saat ini, bukan di repository GitHub.
+
+### Mengaktifkan Apps Script
+1. Pastikan tes koneksi menyatakan database siap.
+2. Tekan Gunakan Apps Script.
+3. Jika spreadsheet memiliki data, PWA memuat daftar kasus dari backend.
+4. Jika spreadsheet masih kosong, kirim contoh data dari browser melalui tombol Kirim data demo lokal ke Apps Script.
+
+### Sinkronisasi
+- **Kirim data demo lokal:** mengirim kasus lokal satu per satu ke spreadsheet dengan nomor kasus sebagai kunci upsert. Kasus dengan ID yang sama akan diperbarui.
+- **Ambil data dari Apps Script:** mengganti daftar kasus lokal dengan daftar kasus pada spreadsheet backend. Simpan ekspor CSV terlebih dahulu bila diperlukan.
+- **Gunakan lokal:** mengembalikan sumber data ke browser saat ini.
+
+PWA memverifikasi penyimpanan dengan membaca ulang daftar kasus dari Apps Script. POST menggunakan permintaan no-cors dan hasilnya diverifikasi melalui endpoint daftar kasus.
+
+### Cara menyiapkan project Apps Script
+Ikuti dokumen lengkap APPS_SCRIPT_SETUP.md. Ringkasnya:
+1. Buat project Apps Script baru.
+2. Salin apps-script/Code.gs dan apps-script/appsscript.json dari GitHub.
+3. Jalankan setupDemoDatabase() dan berikan izin Google Sheets.
+4. Deploy sebagai Web App, salin URL /exec.
+5. Tempel URL tersebut pada Pengaturan Backend PWA.
+
+### Pembatasan data pada backend demo
+Backend menerima bentuk kasus yang ditentukan, wilayah contoh Kepulauan Riau, status yang tersedia, dan nama samaran yang diawali Warga, Anak, Inisial, Contoh, Test, atau Simulasi. Endpoint menolak kolom tak dikenal dan sejumlah pola data sensitif. Pembatasan ini hanya pengaman tambahan untuk demonstrasi, bukan jaminan anonimisasi maupun keamanan data produksi.
+
+Jika deployment Web App diatur untuk akses publik, siapa pun yang mengetahui URL dapat mencoba membaca atau mengirim data demo. Jangan pernah menggunakan data penduduk sebenarnya pada endpoint ini. Untuk data nyata, hentikan penggunaan backend demo dan gunakan infrastruktur resmi dengan autentikasi, otorisasi server-side, audit, dan persetujuan instansi.
