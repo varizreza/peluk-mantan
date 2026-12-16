@@ -100,8 +100,32 @@ function gasEndpoint(){const u=getGasUrl();if(!u)throw new Error('URL Apps Scrip
 function setGasStatus(message,kind='info'){const el=document.getElementById('gasStatus');if(!el)return;el.textContent=message;el.style.borderColor=kind==='ok'?'#b9dfcb':kind==='error'?'#edc4c1':'#efdcb6';el.style.background=kind==='ok'?'#effaf3':kind==='error'?'#fff3f2':'#fff9ed';el.style.color=kind==='ok'?'#176044':kind==='error'?'#9a3434':'#76531e'}
 function renderBackendSettings(){const input=document.getElementById('gasUrl');if(input&&document.activeElement!==input)input.value=getGasUrl();const mode=getBackendMode();const l=document.getElementById('localState'),r=document.getElementById('remoteState');if(l&&r){l.textContent=mode==='local'?'Aktif':'Tersedia';l.className='tag '+(mode==='local'?'green':'');r.textContent=mode==='apps_script'?'Aktif':'Belum aktif';r.className='tag '+(mode==='apps_script'?'green':'')}if(mode==='apps_script')setGasStatus('Mode Apps Script aktif. Gunakan hanya data simulasi.', 'ok')}
 function saveGasUrl(){const input=document.getElementById('gasUrl');const value=(input.value||'').trim();if(!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec(?:\?.*)?$/.test(value)){setGasStatus('URL tidak valid. Tempel URL Web App Apps Script yang berakhiran /exec.','error');return}localStorage.setItem(GAS_URL_KEY,value);setGasStatus('URL backend disimpan pada browser ini. Berikutnya tekan Tes koneksi.','ok');toast('URL Apps Script disimpan.')}
-function gasJsonp(action){return new Promise((resolve,reject)=>{let callback='__pelukMantanCb'+Date.now()+Math.floor(Math.random()*100000);let script=document.createElement('script');let timer=setTimeout(()=>{cleanup();reject(new Error('Waktu tes koneksi habis. Periksa URL dan akses Web App.'))},15000);function cleanup(){clearTimeout(timer);delete window[callback];script.remove()}window[callback]=data=>{cleanup();if(!data||data.ok!==true)reject(new Error(data&&data.error?data.error:'Respons backend tidak valid.'));else resolve(data)};script.onerror=()=>{cleanup();reject(new Error('Apps Script tidak dapat diakses melalui JSONP. Periksa deployment dan aksesnya.'))};try{let u=new URL(gasEndpoint());u.searchParams.set('action',action);u.searchParams.set('callback',callback);u.searchParams.set('_',Date.now());script.src=u.toString();document.head.appendChild(script)}catch(err){cleanup();reject(err)}})}
+function gasJsonp(action,extraParams={}){
+  return new Promise((resolve,reject)=>{
+    let callback='__pelukMantanCb'+Date.now()+Math.floor(Math.random()*100000);
+    let script=document.createElement('script');
+    let timer=setTimeout(()=>{cleanup();reject(new Error('Waktu tes koneksi habis. Periksa URL dan akses Web App.'))},15000);
+    function cleanup(){clearTimeout(timer);delete window[callback];script.remove()}
+    window[callback]=data=>{cleanup();if(!data||data.ok!==true)reject(new Error(data&&data.error?data.error:'Respons backend tidak valid.'));else resolve(data)};
+    script.onerror=()=>{cleanup();reject(new Error('Apps Script tidak dapat diakses melalui JSONP. Periksa deployment dan aksesnya.'))};
+    try{
+      let u=new URL(gasEndpoint());
+      u.searchParams.set('action',action);
+      Object.entries(extraParams||{}).forEach(([key,value])=>u.searchParams.set(key,String(value)));
+      u.searchParams.set('callback',callback);
+      u.searchParams.set('_',Date.now());
+      script.src=u.toString();
+      document.head.appendChild(script);
+    }catch(err){cleanup();reject(err)}
+  })
+}
 async function gasPost(payload){const response=await fetch(gasEndpoint(),{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify(payload)});return response}
+async function gasSaveCase(item){
+  const result=await gasJsonp('upsertCase',{payload:JSON.stringify({case:item})});
+  if(result.caseId!==item.id)throw new Error('Backend memberi respons simpan yang tidak cocok untuk '+item.id+'.');
+  return result;
+}
+
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function testGasConnection(){try{setGasStatus('Menghubungkan ke Apps Script…');const data=await gasJsonp('ping');if(data.databaseReady){setGasStatus('Terhubung — '+data.app+' v'+data.version+'. Database simulasi siap.','ok');toast('Koneksi Apps Script berhasil.')}else{setGasStatus('Web App merespons, tetapi database belum siap. Jalankan setupDemoDatabase() pada Apps Script.','error');toast('Database belum disiapkan.')}}catch(err){setGasStatus(err.message,'error');toast('Tes koneksi gagal.')}}
 async function enableGasMode(){try{setGasStatus('Memeriksa backend…');const data=await gasJsonp('ping');if(!data.databaseReady)throw new Error('Database belum siap. Jalankan setupDemoDatabase() terlebih dahulu.');localStorage.setItem(BACKEND_MODE_KEY,'apps_script');renderBackendSettings();const remote=await gasJsonp('listCases');if(Array.isArray(remote.cases)&&remote.cases.length){cases=remote.cases;persist();render()}setGasStatus('Mode Apps Script aktif. Data simulasi dibaca dari spreadsheet backend.','ok');toast('Apps Script menjadi sumber data aktif.')}catch(err){localStorage.setItem(BACKEND_MODE_KEY,'local');renderBackendSettings();setGasStatus(err.message,'error');toast('Belum dapat mengaktifkan Apps Script.')}}
@@ -138,7 +162,7 @@ async function waitForRemoteCases(expected,timeoutMs=20000){
   throw new Error('Verifikasi belum berhasil setelah '+Math.round(timeoutMs/1000)+' detik. Kasus belum cocok: '+(ids||'tidak diketahui')+'. Data terbaca di backend: '+lastRemote.length+'.'+detail+' Periksa Apps Script > Executions untuk hasil doPost.');
 }
 async function sendCaseToBackend(item){
-  await gasPost({action:'upsertCase',case:item});
+  await gasSaveCase(item);
   const remote=await waitForRemoteCases([item],20000);
   const found=remote.find(x=>x.id===item.id);
   if(!found||found.status!==item.status)throw new Error('Kasus '+item.id+' belum cocok setelah dibaca ulang.');
@@ -152,7 +176,7 @@ async function pushLocalCases(){
     if(!ping.databaseReady)throw new Error('Database belum siap. Jalankan setupDemoDatabase() pada Apps Script.');
     for(let i=0;i<batch.length;i++){
       setGasStatus('Mengirim data simulasi '+(i+1)+' dari '+batch.length+'…');
-      await gasPost({action:'upsertCase',case:batch[i]});
+      await gasSaveCase(batch[i]);
       await delay(500);
     }
     setGasStatus('Menunggu verifikasi spreadsheet…');
