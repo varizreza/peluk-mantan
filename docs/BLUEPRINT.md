@@ -151,3 +151,35 @@ Tahapan:
 5. Infrastruktur dan penanggung jawab keamanan.
 6. Katalog regulasi yang diverifikasi.
 7. Indikator, target, dan mekanisme evaluasi.
+
+
+## 17. Implementasi hybrid v0.3
+Arsitektur prototipe:
+- GitHub Pages menyajikan PWA statis.
+- Apps Script Web App menyediakan endpoint demo ping, listCases, dan upsertCase.
+- Google Sheets menyimpan data kasus simulasi.
+- Frontend dapat menggunakan penyimpanan lokal browser atau backend Apps Script melalui menu Pengaturan Backend.
+
+PWA menyimpan URL endpoint pada localStorage browser. Endpoint GET memakai JSONP agar frontend statis dapat membaca status dan daftar kasus. Endpoint POST menerima payload JSON bertipe text/plain, lalu frontend membaca ulang data untuk memverifikasi penulisan.
+
+### Batas prototipe
+- Deployment Apps Script belum dibuat otomatis; pemilik akun perlu membuat project, menjalankan setupDemoDatabase(), memberi izin, dan membuat deployment Web App.
+- Tidak ada login, autentikasi identitas, atau otorisasi peran yang sebenarnya.
+- Endpoint demo yang dapat diakses publik berpotensi dibaca/ditulis orang lain; hanya boleh memakai data simulasi.
+- Validasi pola nama samaran dan penolakan kolom berisiko bukan pengganti kontrol akses.
+- Belum ada sinkronisasi konflik multi-user yang canggih, histori perubahan lengkap, backup/DR, maupun SLA.
+
+## 18. Jalur migrasi ke server resmi Pemprov
+Sebelum produksi:
+1. Tetapkan pemilik layanan, pemilik data, pengelola aplikasi, dan penanggung jawab keamanan.
+2. Inventarisasi data dan tujuan pemrosesan; minimalkan atribut.
+3. Lakukan penilaian dampak pelindungan data dan tentukan dasar pemrosesan yang sah.
+4. Susun SOP dan matriks kewenangan provinsi, kabupaten/kota, desa/kelurahan, serta pendamping.
+5. Bangun backend pada infrastruktur resmi dengan autentikasi dan MFA.
+6. Terapkan otorisasi server-side per peran, unit, wilayah, serta penugasan kasus.
+7. Terapkan enkripsi, audit log append-only, backup, pemulihan bencana, retensi, dan penghapusan.
+8. Sediakan API resmi dan mekanisme integrasi yang disetujui. Jangan mengakses SIAK melalui jalur tidak resmi.
+9. Lakukan uji keamanan, uji aksesibilitas, uji beban, uji pemulihan, dan pilot terbatas.
+10. Migrasikan hanya data yang memiliki dasar pemrosesan yang sah; hapus data simulasi setelah uji selesai.
+
+Google Sheets/Apps Script tidak menjadi database produksi untuk data adminduk pada rancangan ini. Server resmi harus menjadi sumber data utama setelah melalui persetujuan dan pengujian.
