@@ -161,3 +161,38 @@ Ikuti dokumen lengkap APPS_SCRIPT_SETUP.md. Ringkasnya:
 Backend menerima bentuk kasus yang ditentukan, wilayah contoh Kepulauan Riau, status yang tersedia, dan nama samaran yang diawali Warga, Anak, Inisial, Contoh, Test, atau Simulasi. Endpoint menolak kolom tak dikenal dan sejumlah pola data sensitif. Pembatasan ini hanya pengaman tambahan untuk demonstrasi, bukan jaminan anonimisasi maupun keamanan data produksi.
 
 Jika deployment Web App diatur untuk akses publik, siapa pun yang mengetahui URL dapat mencoba membaca atau mengirim data demo. Jangan pernah menggunakan data penduduk sebenarnya pada endpoint ini. Untuk data nyata, hentikan penggunaan backend demo dan gunakan infrastruktur resmi dengan autentikasi, otorisasi server-side, audit, dan persetujuan instansi.
+
+
+## Pengaturan Backend v0.3
+
+Menu **Pengaturan Backend** menghubungkan PWA dengan Apps Script demo. URL deployment yang diberikan pengelola sudah diisi sebagai nilai awal, tetapi koneksi tidak aktif sampai pengguna melakukan tes dan memilih sumber data.
+
+### Menyimpan dan menguji koneksi
+1. Buka menu **Pengaturan Backend**.
+2. Pastikan URL Web App berakhiran /exec. URL default sudah disiapkan; ganti hanya bila deployment berubah.
+3. Klik **Simpan URL**.
+4. Klik **Tes koneksi**.
+5. Respons yang benar menampilkan PELUK MANTAN versi 0.3.0 serta status database siap.
+
+### Mengaktifkan Apps Script
+1. Pastikan tes koneksi berhasil.
+2. Klik **Gunakan Apps Script**.
+3. PWA akan membaca data kasus dari spreadsheet demo.
+4. Untuk mengirim data lokal, gunakan **Kirim data demo lokal ke Apps Script**.
+5. Untuk mengambil ulang data, gunakan **Ambil data dari Apps Script**.
+6. Tekan **Gunakan lokal** untuk kembali ke penyimpanan browser.
+
+### Catatan sinkronisasi
+- Pengiriman melakukan upsert berdasarkan nomor kasus.
+- Setelah mengirim, PWA membaca ulang daftar kasus untuk memverifikasi bahwa data tersimpan.
+- Pengambilan data mengganti daftar kasus pada browser dengan data server; ekspor CSV terlebih dahulu jika perlu.
+- URL backend disimpan di localStorage browser, bukan ditulis sebagai kredensial rahasia di repository.
+
+### Setup Apps Script
+Ikuti [APPS_SCRIPT_SETUP.md](./APPS_SCRIPT_SETUP.md). Salin Code.gs dan appsscript.json ke project Apps Script, jalankan setupDemoDatabase(), lalu deploy sebagai Web App versi terbaru.
+
+### Data yang diizinkan
+Gunakan nama samaran seperti Warga A (contoh), Anak B (contoh), atau Inisial C. Hanya data simulasi. Jangan masukkan NIK, KK, nomor telepon, alamat lengkap, dokumen, data kesehatan, biometrik, atau identitas riil. Endpoint publik dapat dipanggil orang lain.
+
+### Batasan
+Backend demo belum memiliki login, autentikasi identitas, otorisasi peran/wilayah, audit log produksi, backup/DR, atau integrasi SIAK. Jangan gunakan untuk layanan dengan data riil.
