@@ -8,23 +8,20 @@ Slogan: *Hadir Mendampingi, Memudahkan Administrasi Kependudukan.*
 - Repository: https://github.com/varizreza/peluk-mantan
 - Backend demo Apps Script: dikonfigurasi pada PWA; URL default berasal dari deployment yang disampaikan pengelola.
 
-## Arsitektur v0.3 — Hybrid
-- Frontend PWA: GitHub Pages.
-- Backend prototipe: Google Apps Script Web App.
-- Database prototipe: Google Sheets berisi data sintetis.
-- Target produksi: migrasi ke server dan database resmi Pemprov Kepri setelah tata kelola, keamanan, dan persetujuan integrasi tersedia.
+## Arsitektur v0.4
+- Frontend PWA: GitHub Pages. Backend prototipe: Apps Script + Google Sheets (data sintetis).
+- Target produksi: server dan database resmi Pemprov Kepri.
 
-## Fitur v0.3
-- Dashboard ringkasan kasus dan rujukan regulasi.
-- Pelaporan warga dan manajemen kasus.
-- Pengaturan Backend: URL Apps Script, tes koneksi, pilih sumber data lokal/Apps Script.
-- Sinkronisasi kasus simulasi ke/dari Google Sheets.
-- Ekspor data demonstrasi ke CSV.
-- Katalog regulasi dan panduan pengguna.
-- PWA manifest dan service worker.
+## Fitur v0.4
+- Login dan hak akses per peran serta wilayah, diperiksa di backend; kelola akun.
+- Alur kasus: pendamping, prioritas, tenggat, jadwal jemput bola, riwayat tindak lanjut.
+- Dashboard grafik status, wilayah, kategori; jadwal kunjungan.
+- Laporan & Rekap per periode/wilayah, cetak atau simpan PDF; ekspor CSV.
+- Ramah HP, dapat dipasang, bekerja offline dengan antrean sinkronisasi.
 
 ## Struktur utama
-- index.html — frontend PWA.
+- index.html — halaman PWA.
+- assets/app.js, app.css, regulasi.js — logika, tampilan, katalog.
 - manifest.webmanifest — konfigurasi PWA.
 - sw.js — cache aplikasi.
 - assets/icon.svg — ikon.
@@ -42,12 +39,10 @@ Jalankan dari folder repository:
 Lalu buka http://localhost:8000.
 
 ## Menyiapkan backend
-Ikuti docs/APPS_SCRIPT_SETUP.md. Buat project Apps Script, salin apps-script/Code.gs dan apps-script/appsscript.json, jalankan setupDemoDatabase(), deploy sebagai Web App, lalu masukkan URL /exec di menu Pengaturan Backend. URL default saat ini sudah diisi pada PWA dari endpoint yang diberikan pengelola; pengguna masih harus menekan Tes koneksi dan Gunakan Apps Script.
+Ikuti docs/APPS_SCRIPT_SETUP.md. Pengguna v0.3 wajib menyalin Code.gs baru dan deploy ulang.
 
 ## Peringatan keamanan
-**v0.3 adalah prototipe dengan data simulasi. Dilarang memasukkan data penduduk sebenarnya.** Deployment Apps Script yang dapat diakses publik dapat dibaca/ditulis pihak lain. Jangan gunakan NIK, nomor KK, nama lengkap, tanggal lahir lengkap, alamat rinci, nomor telepon, foto dokumen, biometrik, data kesehatan, atau informasi pribadi lain.
-
-URL Web App bukan password. Validasi input demo bukan autentikasi. Jangan simpan kredensial/API secret atau data pribadi pada GitHub. Belum tersedia autentikasi/otorisasi produksi, pembatasan data berdasarkan wilayah, audit log server terverifikasi, enkripsi/retensi terkelola, backup/DR, SLA, atau integrasi SIAK.
+**Prototipe dengan data simulasi. Dilarang memasukkan data penduduk sebenarnya** (NIK, KK, nama lengkap, alamat rinci, telepon, dokumen, biometrik, data kesehatan). Login v0.4 belum setara produksi: tanpa MFA, audit tahan manipulasi, enkripsi/retensi terkelola, backup/DR, SLA, atau integrasi SIAK. Jangan simpan sandi atau data pribadi di GitHub.
 
 ## Produksi
 Google Apps Script + Sheets bukan database produksi untuk adminduk pada rancangan ini. Migrasi memerlukan server/database resmi Pemprov, autentikasi dan otorisasi server-side, audit, enkripsi, backup/DR, SOP, penilaian dampak pelindungan data, serta persetujuan integrasi. Lihat docs/PRODUCTION_MIGRATION.md.
