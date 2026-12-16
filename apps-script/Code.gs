@@ -5,7 +5,7 @@
  */
 
 const APP_NAME = "PELUK MANTAN";
-const APP_VERSION = "0.3.0";
+const APP_VERSION = "0.3.3";
 const PROP_DB_ID = "PELUK_MANTAN_DEMO_SPREADSHEET_ID";
 const SHEET_CASES = "Cases";
 const HEADERS = ["id", "name", "category", "region", "need", "status", "companion", "reporter", "date", "notes", "updatedAt"];
@@ -69,6 +69,16 @@ function doGet(e) {
         databaseReady: ready,
         message: ready ? "Database simulasi siap." : "Jalankan setupDemoDatabase() pada Apps Script."
       };
+    } else if (action === "upsertCase") {
+      // JSONP GET dipakai oleh frontend statis agar hasil simpan dapat dibaca browser.
+      // Endpoint ini hanya untuk data sintetis pada prototipe.
+      const rawPayload = String(params.payload || "");
+      if (!rawPayload || rawPayload.length > 20000) throw new Error("Payload kosong atau terlalu besar.");
+      const body = JSON.parse(rawPayload);
+      if (!body || !body.case) throw new Error("Data kasus tidak ditemukan pada payload.");
+      const record = validateDemoCase_(body.case);
+      const saved = upsertCase_(record);
+      result = { ok: true, app: APP_NAME, version: APP_VERSION, caseId: saved.id, message: "Kasus simulasi tersimpan." };
     } else if (action === "listCases") {
       result = { ok: true, app: APP_NAME, version: APP_VERSION, cases: listCases_() };
     } else {
