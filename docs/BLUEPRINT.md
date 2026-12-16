@@ -183,3 +183,24 @@ Sebelum produksi:
 10. Migrasikan hanya data yang memiliki dasar pemrosesan yang sah; hapus data simulasi setelah uji selesai.
 
 Google Sheets/Apps Script tidak menjadi database produksi untuk data adminduk pada rancangan ini. Server resmi harus menjadi sumber data utama setelah melalui persetujuan dan pengujian.
+
+
+## Arsitektur hybrid v0.3
+- GitHub Pages menyediakan frontend PWA statis.
+- Google Apps Script Web App menjadi API prototipe.
+- Google Sheets menjadi penyimpanan kasus simulasi.
+- Pengaturan Backend memungkinkan URL endpoint disimpan di browser, dites, dan dipilih sebagai sumber data.
+- GET JSONP digunakan untuk ping dan membaca daftar kasus; POST text/plain digunakan untuk upsert kasus lalu diverifikasi dengan pembacaan ulang.
+
+### Kontrak endpoint demo
+- GET action=ping — versi aplikasi dan kesiapan database.
+- GET action=listCases — daftar kasus simulasi.
+- POST action=upsertCase — tambah/perbarui kasus berdasarkan nomor kasus.
+
+## Risiko dan batasan backend demo
+Endpoint Web App yang dipublikasikan dapat diakses pihak lain sesuai pengaturan deployment. Validasi format data demo bukan autentikasi atau otorisasi. Hanya gunakan alias dan data sintetis. Jangan memproses NIK, KK, nama lengkap, alamat rinci, data kesehatan, biometrik, dokumen, atau data riil lainnya.
+
+Apps Script/Sheets tidak ditetapkan sebagai database produksi. Backend tidak mempunyai kontrol akses per wilayah, identitas pengguna, audit log tahan manipulasi, SLA, backup/DR, atau integrasi SIAK.
+
+## Jalur migrasi produksi
+Lihat [PRODUCTION_MIGRATION.md](./PRODUCTION_MIGRATION.md). Produksi wajib menggunakan infrastruktur resmi Pemprov, autentikasi dan otorisasi server-side, enkripsi, audit, backup/DR, retensi, penilaian dampak pelindungan data, SOP, dan persetujuan integrasi oleh pihak berwenang.
