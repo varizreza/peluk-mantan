@@ -94,7 +94,8 @@ document.querySelectorAll('.modal').forEach(m=>m.addEventListener('click',e=>{if
 const GAS_URL_KEY='pm_gas_url';
 const BACKEND_MODE_KEY='pm_backend_mode';
 function getBackendMode(){return localStorage.getItem(BACKEND_MODE_KEY)||'local'}
-function getGasUrl(){return (localStorage.getItem(GAS_URL_KEY)||'').trim()}
+const DEFAULT_GAS_URL='https://script.google.com/macros/s/AKfycbzXwiGVxCoT5qaQ__DNApuJLBO4T3nutX62YkHc_4NgQ1qxgfj12XPDp1ebnp5rJCRQWw/exec';
+function getGasUrl(){return (localStorage.getItem(GAS_URL_KEY)||DEFAULT_GAS_URL).trim()}
 function gasEndpoint(){const u=getGasUrl();if(!u)throw new Error('URL Apps Script belum disimpan.');if(!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec(?:\?.*)?$/.test(u))throw new Error('URL harus berupa Web App Apps Script yang berakhiran /exec.');return u}
 function setGasStatus(message,kind='info'){const el=document.getElementById('gasStatus');if(!el)return;el.textContent=message;el.style.borderColor=kind==='ok'?'#b9dfcb':kind==='error'?'#edc4c1':'#efdcb6';el.style.background=kind==='ok'?'#effaf3':kind==='error'?'#fff3f2':'#fff9ed';el.style.color=kind==='ok'?'#176044':kind==='error'?'#9a3434':'#76531e'}
 function renderBackendSettings(){const input=document.getElementById('gasUrl');if(input&&document.activeElement!==input)input.value=getGasUrl();const mode=getBackendMode();const l=document.getElementById('localState'),r=document.getElementById('remoteState');if(l&&r){l.textContent=mode==='local'?'Aktif':'Tersedia';l.className='tag '+(mode==='local'?'green':'');r.textContent=mode==='apps_script'?'Aktif':'Belum aktif';r.className='tag '+(mode==='apps_script'?'green':'')}if(mode==='apps_script')setGasStatus('Mode Apps Script aktif. Gunakan hanya data simulasi.', 'ok')}
