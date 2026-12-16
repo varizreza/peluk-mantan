@@ -1,0 +1,13 @@
+{
+  "id": "./",
+  "name": "PELUK MANTAN - Pendampingan Layanan Adminduk",
+  "short_name": "PELUK MANTAN",
+  "description": "Pendampingan Layanan Urusan Kependudukan untuk Masyarakat Rentan",
+  "lang": "id-ID",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f8f6",
+  "theme_color": "#0d6b52",
+  "icons": [{"src":"./assets/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]
+}
